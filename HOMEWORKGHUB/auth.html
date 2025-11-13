@@ -1,0 +1,181 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Auth — HomeworkHub (debug)</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0;font-family:Inter,Arial,sans-serif}
+    body{min-height:100vh;background:#0f1020;color:#fff;display:flex;align-items:center;justify-content:center;padding:20px}
+    .wrap{width:100%;max-width:980px;display:grid;grid-template-columns:1fr 1fr;background:#0b0b13;border-radius:12px;overflow:hidden;box-shadow:0 30px 60px rgba(0,0,0,.6)}
+    .left{background:linear-gradient(180deg,#24123a,#1a0f2a);padding:40px}
+    .left h2{font-size:28px;margin-bottom:10px}
+    .left p{color:#ccc;max-width:300px;line-height:1.4}
+    .right{padding:40px}
+    h1{font-size:26px;margin-bottom:8px}
+    .sub{color:#bdb7cf;margin-bottom:18px}
+    input,select{width:100%;padding:12px;border-radius:8px;border:1px solid #2d2a45;background:#0f1220;color:#fff;margin-bottom:12px}
+    .btn{width:100%;padding:12px;border-radius:8px;border:0;background:linear-gradient(90deg,#7c6bff,#6b5bff);color:#fff;cursor:pointer}
+    .link{color:#9ea3ff;text-align:center;margin-top:12px;cursor:pointer}
+    .error{background:#3b0f1f;color:#ffb3b3;padding:10px;border-radius:8px;margin-bottom:12px;display:none}
+    .success{background:#0b3b1c;color:#bff0c9;padding:10px;border-radius:8px;margin-bottom:12px;display:none}
+    .note{font-size:13px;color:#9ea3ff;margin-top:10px}
+    @media(max-width:880px){.wrap{grid-template-columns:1fr}.left{display:none}}
+  </style>
+</head>
+<body>
+
+<div class="wrap">
+  <div class="left">
+    <h2>HomeworkHub</h2>
+    <p>Check assignments your teacher posted. Simple and mobile-friendly. Create account or login to continue.</p>
+  </div>
+
+  <div class="right">
+    <!-- Login -->
+    <div id="loginCard">
+      <h1>Sign in</h1>
+      <div class="sub">Welcome back — sign in to continue</div>
+      <div id="loginError" class="error"></div>
+
+      <input id="loginEmail" type="email" placeholder="Email" />
+      <input id="loginPass" type="password" placeholder="Password" />
+      <button id="loginBtn" class="btn">Sign in</button>
+
+      <div class="link" id="toRegister">Create account</div>
+      <div class="note">Tip: if you already registered on this machine, use the same email & password you entered.</div>
+    </div>
+
+    <!-- Register -->
+    <div id="regCard" style="display:none">
+      <h1>Create account</h1>
+      <div class="sub">Register an account</div>
+      <div id="regError" class="error"></div>
+      <div id="regSuccess" class="success"></div>
+
+      <input id="firstName" type="text" placeholder="First name" />
+      <input id="lastName" type="text" placeholder="Last name" />
+      <input id="regEmail" type="email" placeholder="Email" />
+      <input id="regPass" type="password" placeholder="Password (min 6)" />
+      <select id="regRole">
+        <option value="">Select role</option>
+        <option value="student">Student</option>
+        <option value="teacher">Teacher</option>
+      </select>
+
+      <button id="regBtn" class="btn">Create account</button>
+      <div class="link" id="toLogin">Already have an account? Sign in</div>
+      <div class="note">Accounts are created on the server; you will be logged in automatically after registering.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ----- Helpers -----
+  function log(msg){ console.log('[AUTH] ' + msg); }
+  function qs(id){ return document.getElementById(id); }
+  function showError(el, msg){ if(!el){ alert(msg); return; } el.textContent = msg; el.style.display = 'block'; log('ERROR: '+msg); }
+  function showSuccess(el, msg){ if(!el){ alert(msg); return; } el.textContent = msg; el.style.display = 'block'; log('SUCCESS: '+msg); }
+  function clearAll(){ ['loginError','regError','regSuccess'].forEach(id=>{ const e=qs(id); if(e) e.style.display='none'; }); }
+  function setCurrent(user){
+    if(user) localStorage.setItem('hh_currentUser', JSON.stringify(user));
+    else localStorage.removeItem('hh_currentUser');
+  }
+  function getCurrent(){
+    try{ return JSON.parse(localStorage.getItem('hh_currentUser')||'null'); }catch(e){ return null; }
+  }
+  function isEmail(e){ return /^\S+@\S+\.\S+$/.test(e); }
+
+  // UI elements
+  const loginCard = qs('loginCard');
+  const regCard = qs('regCard');
+
+  // toggle forms
+  qs('toRegister').addEventListener('click', ()=>{ clearAll(); loginCard.style.display='none'; regCard.style.display='block'; });
+  qs('toLogin').addEventListener('click', ()=>{ clearAll(); regCard.style.display='none'; loginCard.style.display='block'; });
+
+  // API base path (adjust if your folder name differs)
+  const BASE = '/HOMEWORKGHUB';
+
+  // ----- Register (server) -----
+  qs('regBtn').addEventListener('click', async function(e){
+    e.preventDefault(); clearAll();
+    const first = qs('firstName').value.trim();
+    const last  = qs('lastName').value.trim();
+    const email = (qs('regEmail').value || '').trim().toLowerCase();
+    const pass  = qs('regPass').value || '';
+    const role  = qs('regRole').value;
+
+    if(!first || !last){ showError(qs('regError'),'Please enter your full name.'); return; }
+    if(!isEmail(email)){ showError(qs('regError'),'Please enter a valid email.'); return; }
+    if(!pass || pass.length < 6){ showError(qs('regError'),'Password must be at least 6 characters.'); return; }
+    if(!['student','teacher'].includes(role)){ showError(qs('regError'),'Please select student or teacher role.'); return; }
+
+    try {
+      const res = await fetch(BASE + '/register.php', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        credentials: 'include',
+        body: JSON.stringify({ name: first + ' ' + last, email, password: pass, role })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        const msg = data.message || (data.errors && data.errors.join(', ')) || 'Registration failed';
+        showError(qs('regError'), msg);
+        return;
+      }
+
+      // success — save user and redirect
+      setCurrent(data.user);
+      showSuccess(qs('regSuccess'), 'Account created. Redirecting...');
+      setTimeout(()=>{ window.location.href = (data.user.role === 'teacher') ? 'teacher_dashboard.html' : 'dashboard.html'; }, 700);
+    } catch (err) {
+      showError(qs('regError'), err.message || 'Network error');
+    }
+  });
+
+  // ----- Login (server) -----
+  qs('loginBtn').addEventListener('click', async function(e){
+    e.preventDefault(); clearAll();
+    const email = (qs('loginEmail').value || '').trim().toLowerCase();
+    const pass  = qs('loginPass').value || '';
+
+    if(!isEmail(email)){ showError(qs('loginError'),'Enter a valid email.'); return; }
+    if(!pass){ showError(qs('loginError'),'Enter password.'); return; }
+
+    try {
+      const res = await fetch(BASE + '/login.php', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        credentials: 'include',
+        body: JSON.stringify({ email, password: pass })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showError(qs('loginError'), data.message || 'Login failed');
+        return;
+      }
+
+      // success
+      setCurrent(data.user);
+      const dest = (data.user && data.user.role === 'teacher') ? 'teacher_dashboard.html' : 'dashboard.html';
+      window.location.href = dest;
+    } catch (err) {
+      showError(qs('loginError'), err.message || 'Network error');
+    }
+  });
+
+  // If already logged in locally, try to go to dashboard
+  (function autoRedirectIfLocal(){
+    const cur = getCurrent();
+    if (cur) {
+      log('Already logged in (client). Redirecting to dashboard...');
+      window.location.href = (cur.role === 'teacher') ? 'teacher_dashboard.html' : 'dashboard.html';
+    }
+  })();
+
+  // quick debug
+  log('Auth page loaded');
+</script>
+</body>
+</html>
